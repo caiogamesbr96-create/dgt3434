@@ -1,0 +1,31 @@
+{
+  "appId": "com.caiogames.cinestream",
+  "appName": "CineStream",
+  "webDir": "dist",
+  "server": {
+    "iosScheme": "https",
+    "allowsLinkPreview": false
+  },
+  "ios": {
+    "allowsLinkPreview": false,
+    "allowsInlineMediaPlayback": true,
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false,
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 900,
+      "backgroundColor": "#09090D",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#09090D"
+    },
+    "Keyboard": {
+      "resize": "body",
+      "style": "DARK"
+    }
+  }
+}

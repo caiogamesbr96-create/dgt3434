@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "AppDataConfig": {
+      "title": "AppDataConfig",
+      "description": "Complete account-level CineStream sync document (addons, profiles, favorites, continueWatching, themeColors, settings, tvSyncTokens) under users/{userId}/appData/state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID owning this record." },
+        "languageCode": { "type": "string", "enum": ["pt-BR", "en", "es"] },
+        "useCorsProxy": { "type": "boolean" },
+        "corsProxyPrefix": { "type": "string" },
+        "activeProfileId": { "type": "string" },
+        "addons": { "type": "array", "description": "Bounded list (max 40) of installed Stremio addon maps." },
+        "profiles": { "type": "array", "description": "Bounded list (max 4) of viewing profiles." },
+        "favorites": { "type": "array", "description": "Active profile favorites summary (max 120)." },
+        "continueWatching": { "type": "array", "description": "Active profile continue watching list (max 60)." },
+        "themeColors": { "type": "object", "description": "Active profile theme colors (darkMode, accentColorArgb, backgroundColorArgb)." },
+        "settings": { "type": "object", "description": "Player, subtitle, network, parental, interfaceMode and tvUiZoom settings." },
+        "tvSyncTokens": { "type": "array", "description": "Active high-entropy TV bridge tokens (max 8)." },
+        "syncId": { "type": "string", "description": "Shared high-entropy bidirectional SyncVault ID." },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "clientOriginId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "languageCode", "useCorsProxy", "corsProxyPrefix",
+        "activeProfileId", "addons", "createdAt", "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Per-user isolated viewing profile (max 4 active in UI) storing theme colors, favorites, and Continue Watching progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarId": { "type": "string" },
+        "darkMode": { "type": "boolean" },
+        "accentColorArgb": { "type": "integer" },
+        "backgroundColorArgb": { "type": "integer" },
+        "favorites": { "type": "array" },
+        "continueWatching": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "name", "avatarId", "darkMode",
+        "accentColorArgb", "backgroundColorArgb",
+        "favorites", "continueWatching", "createdAt", "updatedAt"
+      ]
+    },
+    "TvPairingSession": {
+      "title": "TvPairingSession",
+      "description": "Ephemeral QR code pairing session linking a Smart TV screen with a Google-authenticated phone in real time. Deleted immediately after approval.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string", "enum": ["pending", "approved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "syncToken": { "type": "string" },
+        "syncId": { "type": "string" },
+        "payload": { "type": "object", "description": "Full account bundle transferred immediately upon TV pairing approval." },
+        "approvedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["status", "createdAt", "expiresAt"]
+    },
+    "TvSyncBridge": {
+      "title": "TvSyncBridge",
+      "description": "Capability-scoped live sync document shared between an authenticated phone and its QR-paired Smart TV. Zero enumeration (list disabled).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "languageCode": { "type": "string", "enum": ["pt-BR", "en", "es"] },
+        "useCorsProxy": { "type": "boolean" },
+        "corsProxyPrefix": { "type": "string" },
+        "activeProfileId": { "type": "string" },
+        "addons": { "type": "array" },
+        "profiles": { "type": "array" },
+        "favorites": { "type": "array" },
+        "continueWatching": { "type": "array" },
+        "themeColors": { "type": "object" },
+        "settings": { "type": "object" },
+        "clientUpdatedAtMs": { "type": "integer" },
+        "clientOriginId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "active", "languageCode", "useCorsProxy", "corsProxyPrefix",
+        "activeProfileId", "addons", "createdAt", "updatedAt"
+      ]
+    },
+    "TvPresence": {
+      "title": "TvPresence",
+      "description": "Real-time online heartbeat posted by CineStream TV Mode every 20 seconds under tv_presence/{syncId}.",
+      "type": "object",
+      "properties": {
+        "online": { "type": "boolean" },
+        "deviceName": { "type": "string" },
+        "lastSeen": { "type": "integer", "description": "Epoch milliseconds of last heartbeat." },
+        "originId": { "type": "string" }
+      },
+      "required": ["online", "deviceName", "lastSeen"]
+    },
+    "TvCastCommand": {
+      "title": "TvCastCommand",
+      "description": "Real-time Cast playback and remote control commands sent from Phone to Smart TV under tv_cast/{syncId}.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "enum": ["PLAY", "PAUSE", "RESUME", "SEEK", "STOP"] },
+        "title": { "type": "string" },
+        "imdbId": { "type": "string" },
+        "type": { "type": "string" },
+        "season": { "type": "integer" },
+        "episode": { "type": "integer" },
+        "streamUrl": { "type": "string" },
+        "infoHash": { "type": "string" },
+        "magnetUri": { "type": "string" },
+        "addonName": { "type": "string" },
+        "currentTime": { "type": "number", "description": "Playback position in seconds." },
+        "seekDelta": { "type": "number", "description": "Relative seek offset in seconds." },
+        "subtitleUrl": { "type": "string" },
+        "timestamp": { "type": "integer", "description": "Epoch milliseconds when command was issued." },
+        "senderOriginId": { "type": "string" }
+      },
+      "required": ["action", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/appData/{docId}": {
+      "schema": { "$ref": "#/entities/AppDataConfig" },
+      "description": "Account-wide synced settings, profiles, favorites, continueWatching, themeColors and installed addons document (docId: state)."
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Separated Netflix-style profiles for the signed-in user."
+    },
+    "/tv_pairing/{code}": {
+      "schema": { "$ref": "#/entities/TvPairingSession" },
+      "description": "Temporary 6-char QR pairing sessions (format XXX-XXX). List disabled; deleted right after approval."
+    },
+    "/tv_bridges/{syncToken}": {
+      "schema": { "$ref": "#/entities/TvSyncBridge" },
+      "description": "Capability-keyed live sync bridge for QR-paired Smart TVs. List disabled; revocable by owner."
+    },
+    "/sync_vault/{syncId}": {
+      "schema": { "$ref": "#/entities/TvSyncBridge" },
+      "description": "Capability-keyed bidirectional real-time SyncVault for Phone <-> Smart TV mirroring. List disabled; revocable by owner."
+    },
+    "/tv_presence/{syncId}": {
+      "schema": { "$ref": "#/entities/TvPresence" },
+      "description": "Live online status heartbeat of CineStream TV Mode keyed by shared syncId or owner UID. List disabled."
+    },
+    "/tv_cast/{syncId}": {
+      "schema": { "$ref": "#/entities/TvCastCommand" },
+      "description": "Real-time Cast playback and remote control channel from Phone to TV keyed by shared syncId or owner UID. List disabled."
+    }
+  }
+}

@@ -1,0 +1,74 @@
+workflows:
+  cinestream-ios-ipa:
+    name: CineStream iOS (.ipa)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    environment:
+      node: 20
+      xcode: latest
+      cocoapods: default
+      vars:
+        APP_NAME: "CineStream"
+        BUNDLE_ID: "com.caiogames.cinestream"
+        IPA_NAME: "CineStream-iOS.ipa"
+    scripts:
+      - name: Instalar dependências Node/Capacitor
+        script: |
+          set -euo pipefail
+          npm ci || npm install
+      - name: Validar TypeScript e gerar build Web (dist/)
+        script: |
+          set -euo pipefail
+          npm run build
+      - name: Sincronizar projeto iOS (Capacitor 6)
+        script: |
+          set -euo pipefail
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+      - name: Aplicar Info.plist, ajustar Podfile (iOS 15.0+) e instalar Pods
+        script: |
+          set -euo pipefail
+          cp ios-templates/Info.plist ios/App/App/Info.plist
+          sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '15.0'/g" ios/App/Podfile || true
+          grep -q "platform :ios" ios/App/Podfile || sed -i '' "1s/^/platform :ios, '15.0'\n/" ios/App/Podfile
+          cd ios/App
+          pod install --repo-update
+      - name: Compilar aplicativo iOS (unsigned xcodebuild para sideload)
+        script: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0 \
+            ENABLE_BITCODE=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            clean build
+      - name: Empacotar CineStream-iOS.ipa em build/ipa/
+        script: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
+          mkdir -p build/ipa build/Payload
+          rm -rf build/Payload/App.app "build/ipa/$IPA_NAME"
+          cp -r "$APP_PATH" build/Payload/App.app
+          cd build
+          zip -r -q "ipa/$IPA_NAME" Payload
+          rm -rf Payload
+          ls -lh "ipa/$IPA_NAME"
+    artifacts:
+      - build/ipa/CineStream-iOS.ipa

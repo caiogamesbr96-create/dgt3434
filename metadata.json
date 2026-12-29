@@ -1,0 +1,6 @@
+{
+  "name": "CineStream",
+  "description": "Catálogo moderno de filmes e séries compatível com o protocolo aberto de Addons do Stremio, com player HLS/MP4 integrado.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

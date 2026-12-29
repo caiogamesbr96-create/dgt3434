@@ -1,0 +1,407 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global hardened helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSyncToken(token) {
+      return token is string && token.size() >= 32 && token.size() <= 64 && token.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestampBound(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isOptionalList(data, field, maxLen) {
+      return !(field in data) ||
+             (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    function isOptionalMap(data, field) {
+      return !(field in data) || (data[field] is map);
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) || (data[field] is int || data[field] is float);
+    }
+
+    // 3. Domain validation blueprints
+    function isValidAppData(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.languageCode is string &&
+             data.languageCode in ['pt-BR', 'en', 'es'] &&
+             data.useCorsProxy is bool &&
+             data.corsProxyPrefix is string &&
+             data.corsProxyPrefix.size() <= 300 &&
+             data.activeProfileId is string &&
+             data.activeProfileId.size() <= 64 &&
+             data.addons is list &&
+             data.addons.size() <= 40 &&
+             (data.addons.size() == 0 || data.addons[0] is map) &&
+             isOptionalList(data, 'profiles', 4) &&
+             isOptionalList(data, 'favorites', 120) &&
+             isOptionalList(data, 'continueWatching', 60) &&
+             isOptionalMap(data, 'themeColors') &&
+             isOptionalMap(data, 'settings') &&
+             isOptionalList(data, 'tvSyncTokens', 8) &&
+             isOptionalBoundedString(data, 'syncId', 64) &&
+             isOptionalNumber(data, 'clientUpdatedAtMs') &&
+             isOptionalBoundedString(data, 'clientOriginId', 64) &&
+             isValidTimestampBound(data.createdAt) &&
+             isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 30 &&
+             data.avatarId is string &&
+             data.avatarId.size() >= 1 &&
+             data.avatarId.size() <= 30 &&
+             data.darkMode is bool &&
+             data.accentColorArgb is int &&
+             data.backgroundColorArgb is int &&
+             data.favorites is list &&
+             data.favorites.size() <= 120 &&
+             (data.favorites.size() == 0 || data.favorites[0] is map) &&
+             data.continueWatching is list &&
+             data.continueWatching.size() <= 60 &&
+             (data.continueWatching.size() == 0 || data.continueWatching[0] is map) &&
+             isValidTimestampBound(data.createdAt) &&
+             isValidTimestampBound(data.updatedAt);
+    }
+
+    function isValidBridgePayload(data) {
+      return data.uid is string &&
+             data.uid.size() >= 1 &&
+             data.uid.size() <= 128 &&
+             data.active is bool &&
+             data.languageCode is string &&
+             data.languageCode in ['pt-BR', 'en', 'es'] &&
+             data.useCorsProxy is bool &&
+             data.corsProxyPrefix is string &&
+             data.corsProxyPrefix.size() <= 300 &&
+             data.activeProfileId is string &&
+             data.activeProfileId.size() <= 64 &&
+             data.addons is list &&
+             data.addons.size() <= 40 &&
+             isOptionalList(data, 'profiles', 4) &&
+             isOptionalList(data, 'favorites', 120) &&
+             isOptionalList(data, 'continueWatching', 60) &&
+             isOptionalMap(data, 'themeColors') &&
+             isOptionalMap(data, 'settings') &&
+             isOptionalNumber(data, 'clientUpdatedAtMs') &&
+             isOptionalBoundedString(data, 'clientOriginId', 64) &&
+             isValidTimestampBound(data.createdAt) &&
+             isValidTimestampBound(data.updatedAt);
+    }
+
+    // 4. Account-level app data & full account snapshot: /users/{userId}/appData/{docId}
+    match /users/{userId}/appData/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'profiles', 'favorites',
+                         'continueWatching', 'themeColors', 'settings', 'tvSyncTokens',
+                         'syncId', 'clientUpdatedAtMs', 'clientOriginId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidAppData(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       isValidAppData(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'profiles', 'favorites',
+                         'continueWatching', 'themeColors', 'settings', 'tvSyncTokens',
+                         'syncId', 'clientUpdatedAtMs', 'clientOriginId', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+
+    // 5. Separated viewing profiles: /users/{userId}/profiles/{profileId}
+    match /users/{userId}/profiles/{profileId} {
+      allow get: if isOwner(userId) && isValidId(profileId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'avatarId', 'darkMode',
+                         'accentColorArgb', 'backgroundColorArgb',
+                         'favorites', 'continueWatching', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'avatarId', 'darkMode',
+                         'accentColorArgb', 'backgroundColorArgb',
+                         'favorites', 'continueWatching', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(profileId) &&
+                       isValidProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'avatarId', 'darkMode', 'accentColorArgb',
+                         'backgroundColorArgb', 'favorites', 'continueWatching', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(profileId);
+    }
+
+    // 6. Ephemeral TV QR Code pairing sessions: /tv_pairing/{code}
+    function isValidPairingCode(code) {
+      return code is string && code.matches('^[A-Z0-9]{3}-[A-Z0-9]{3}$');
+    }
+
+    match /tv_pairing/{code} {
+      // Single-doc get allowed only by exact high-entropy pairing code; enumeration is strictly forbidden
+      allow get: if isValidPairingCode(code);
+      allow list: if false;
+
+      // TV creates a pending session before Google login (bounded 15m TTL)
+      allow create: if isValidPairingCode(code) &&
+                       incoming().keys().hasAll(['status', 'createdAt', 'expiresAt']) &&
+                       incoming().keys().hasOnly(['status', 'createdAt', 'expiresAt']) &&
+                       incoming().status == 'pending' &&
+                       isValidTimestampBound(incoming().createdAt) &&
+                       incoming().expiresAt is timestamp &&
+                       incoming().expiresAt > request.time &&
+                       incoming().expiresAt <= request.time + duration.value(15, 'm');
+
+      // Only a signed-in phone user can approve a non-expired pending session once, locked to their own UID
+      allow update: if isSignedIn() &&
+                       isValidPairingCode(code) &&
+                       existing().status == 'pending' &&
+                       existing().expiresAt > request.time &&
+                       incoming().status == 'approved' &&
+                       incoming().uid is string &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().expiresAt == existing().expiresAt &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'uid', 'email', 'displayName', 'photoURL',
+                         'syncToken', 'syncId', 'payload', 'approvedAt'
+                       ]) &&
+                       isOptionalBoundedString(incoming(), 'email', 254) &&
+                       isOptionalBoundedString(incoming(), 'displayName', 120) &&
+                       isOptionalBoundedString(incoming(), 'photoURL', 500) &&
+                       isOptionalBoundedString(incoming(), 'syncToken', 64) &&
+                       isOptionalBoundedString(incoming(), 'syncId', 64) &&
+                       isOptionalMap(incoming(), 'payload') &&
+                       isValidTimestampBound(incoming().approvedAt);
+
+      // TV deletes the temporary pairing doc immediately after approval or when regenerating/canceling
+      allow delete: if isValidPairingCode(code) &&
+                       (existing().status == 'pending' || existing().status == 'approved');
+    }
+
+    // 7. Capability-scoped real-time Phone <-> Paired TV sync bridge: /tv_bridges/{syncToken}
+    match /tv_bridges/{syncToken} {
+      allow list: if false;
+      allow get: if isValidSyncToken(syncToken);
+
+      // Only an authenticated Google owner can create a sync bridge locked to their own UID
+      allow create: if isSignedIn() &&
+                       isValidSyncToken(syncToken) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'uid', 'active', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'active', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'profiles', 'favorites',
+                         'continueWatching', 'themeColors', 'settings',
+                         'clientUpdatedAtMs', 'clientOriginId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidBridgePayload(incoming());
+
+      // Either the signed-in owner phone OR the paired TV possessing the exact 256-bit syncToken can update while active
+      allow update: if isValidSyncToken(syncToken) &&
+                       existing().active == true &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'active', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'profiles', 'favorites',
+                         'continueWatching', 'themeColors', 'settings',
+                         'clientUpdatedAtMs', 'clientOriginId', 'updatedAt'
+                       ]) &&
+                       isValidBridgePayload(incoming());
+
+      // Only the signed-in owner can revoke/delete the bridge
+      allow delete: if isSignedIn() && existing().uid == request.auth.uid;
+    }
+
+    // 8. Bidirectional real-time Phone <-> TV sync vault: /sync_vault/{syncId}
+    function isValidVaultPayload(data) {
+      return data.ownerUid is string &&
+             data.ownerUid.size() >= 1 &&
+             data.ownerUid.size() <= 128 &&
+             data.active is bool &&
+             data.languageCode is string &&
+             data.languageCode in ['pt-BR', 'en', 'es'] &&
+             data.useCorsProxy is bool &&
+             data.corsProxyPrefix is string &&
+             data.corsProxyPrefix.size() <= 300 &&
+             data.activeProfileId is string &&
+             data.activeProfileId.size() <= 64 &&
+             data.addons is list &&
+             data.addons.size() <= 40 &&
+             isOptionalList(data, 'profiles', 4) &&
+             isOptionalList(data, 'favorites', 120) &&
+             isOptionalList(data, 'continueWatching', 60) &&
+             isOptionalMap(data, 'themeColors') &&
+             isOptionalMap(data, 'settings') &&
+             isOptionalNumber(data, 'clientUpdatedAtMs') &&
+             isOptionalBoundedString(data, 'clientOriginId', 64) &&
+             isValidTimestampBound(data.createdAt) &&
+             isValidTimestampBound(data.updatedAt);
+    }
+
+    match /sync_vault/{syncId} {
+      allow list: if false;
+      allow get: if isValidSyncToken(syncId);
+
+      allow create: if isSignedIn() &&
+                       isValidSyncToken(syncId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'active', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'active', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'profiles', 'favorites',
+                         'continueWatching', 'themeColors', 'settings',
+                         'clientUpdatedAtMs', 'clientOriginId', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidVaultPayload(incoming());
+
+      allow update: if isValidSyncToken(syncId) &&
+                       existing().active == true &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'active', 'languageCode', 'useCorsProxy', 'corsProxyPrefix',
+                         'activeProfileId', 'addons', 'profiles', 'favorites',
+                         'continueWatching', 'themeColors', 'settings',
+                         'clientUpdatedAtMs', 'clientOriginId', 'updatedAt'
+                       ]) &&
+                       isValidVaultPayload(incoming());
+
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+    }
+
+    // 9. Real-time TV online presence & Cast remote control: /tv_presence/{syncId} & /tv_cast/{syncId}
+    function isValidCastKey(syncId) {
+      return isValidSyncToken(syncId) || (isSignedIn() && request.auth.uid == syncId);
+    }
+
+    function isValidTvPresence(data) {
+      return data.online is bool &&
+             data.deviceName is string &&
+             data.deviceName.size() >= 1 &&
+             data.deviceName.size() <= 80 &&
+             (data.lastSeen is int || data.lastSeen is float) &&
+             data.lastSeen >= 0 &&
+             isOptionalBoundedString(data, 'originId', 64);
+    }
+
+    function isValidTvCast(data) {
+      return data.action is string &&
+             data.action in ['PLAY', 'PAUSE', 'RESUME', 'SEEK', 'STOP'] &&
+             (data.timestamp is int || data.timestamp is float) &&
+             data.timestamp >= 0 &&
+             isOptionalBoundedString(data, 'title', 200) &&
+             isOptionalBoundedString(data, 'imdbId', 120) &&
+             isOptionalBoundedString(data, 'type', 32) &&
+             isOptionalNumber(data, 'season') &&
+             isOptionalNumber(data, 'episode') &&
+             isOptionalBoundedString(data, 'streamUrl', 4000) &&
+             isOptionalBoundedString(data, 'infoHash', 128) &&
+             isOptionalBoundedString(data, 'magnetUri', 4000) &&
+             isOptionalBoundedString(data, 'addonName', 120) &&
+             isOptionalNumber(data, 'currentTime') &&
+             isOptionalNumber(data, 'seekDelta') &&
+             isOptionalBoundedString(data, 'subtitleUrl', 4000) &&
+             isOptionalBoundedString(data, 'senderOriginId', 64);
+    }
+
+    match /tv_presence/{syncId} {
+      allow list: if false;
+      allow get: if isValidCastKey(syncId);
+
+      allow create, update: if isValidCastKey(syncId) &&
+                               incoming().keys().hasAll(['online', 'deviceName', 'lastSeen']) &&
+                               incoming().keys().hasOnly(['online', 'deviceName', 'lastSeen', 'originId']) &&
+                               isValidTvPresence(incoming());
+
+      allow delete: if isValidCastKey(syncId);
+    }
+
+    match /tv_cast/{syncId} {
+      allow list: if false;
+      allow get: if isValidCastKey(syncId);
+
+      allow create, update: if isValidCastKey(syncId) &&
+                               incoming().keys().hasAll(['action', 'timestamp']) &&
+                               incoming().keys().hasOnly([
+                                 'action', 'title', 'imdbId', 'type', 'season', 'episode',
+                                 'streamUrl', 'infoHash', 'magnetUri', 'addonName',
+                                 'currentTime', 'seekDelta', 'subtitleUrl',
+                                 'timestamp', 'senderOriginId'
+                               ]) &&
+                               isValidTvCast(incoming());
+
+      allow delete: if isValidCastKey(syncId);
+    }
+  }
+}
